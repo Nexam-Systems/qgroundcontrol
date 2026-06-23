@@ -153,6 +153,9 @@ Item {
             preFlightChecklistLoader.item.open()
         }
 
+        // STRATUM: enter Area-Of-Operations edit mode on the single Fly map.
+        onDefineAOP: mapControl.startAOPEdit()
+
         property real topEdgeLeftInset:     visible ? y + height : 0
         property real leftEdgeTopInset:     visible ? x + width : 0
         property real leftEdgeCenterInset:  leftEdgeTopInset

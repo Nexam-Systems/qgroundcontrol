@@ -125,10 +125,13 @@ ApplicationWindow {
         return allowed
     }
 
+    // STRATUM: single-view build. Mission planning is removed; any residual
+    // request to open the Plan view is redirected to the Fly view so the
+    // operator never leaves the single operational surface. The PlanView
+    // instance is kept compiled because FlyView's guided/geofence controllers
+    // and the AOP workflow depend on the plan/geofence machinery.
     function showPlanView() {
-        flyView.visible = false
-        planView.visible = true
-        toolDrawer.visible = false
+        showFlyView()
     }
 
     function showFlyView() {

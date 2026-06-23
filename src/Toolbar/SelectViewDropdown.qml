@@ -30,8 +30,12 @@ ToolIndicatorPage {
                 }
             }
 
+            // STRATUM: Plan view removed. The operator does not "plan" missions;
+            // area-of-operations (AOP) is defined in-place on the single Fly view.
+            // Button hidden (kept for upstream-merge legibility) rather than deleted.
             SubMenuButton {
                 objectName: "toolbar_viewPlan"
+                visible: false
                 implicitHeight: root._toolButtonHeight
                 Layout.fillWidth: true
                 text: qsTr("Plan")

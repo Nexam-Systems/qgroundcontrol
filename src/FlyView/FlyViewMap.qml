@@ -40,6 +40,53 @@ FlightMap {
     property bool   _keepVehicleCentered:       pipMode ? true : false
     property bool   _saveZoomLevelSetting:      true
 
+    // STRATUM: Area-Of-Operations (AOP) edit state. When true the inclusion
+    // geofence polygon becomes interactive (draggable vertices, add/remove)
+    // and the Apply/Cancel bar is shown. The AOP is a polygon inclusion fence.
+    property bool   _aopEditMode:               false
+
+    // Enter AOP edit mode. Seeds a default inclusion polygon over the current
+    // viewport if none exists, then makes all fence polygons interactive.
+    function startAOPEdit() {
+        if (!_geoFenceController) {
+            return
+        }
+        if (_geoFenceController.polygons.count === 0) {
+            var rect            = Qt.rect(centerViewport.x, centerViewport.y, centerViewport.width, centerViewport.height)
+            var topLeftCoord    = toCoordinate(Qt.point(rect.x + rect.width * 0.25, rect.y + rect.height * 0.25), false /* clipToViewPort */)
+            var bottomRightCoord= toCoordinate(Qt.point(rect.x + rect.width * 0.75, rect.y + rect.height * 0.75), false /* clipToViewPort */)
+            _geoFenceController.addInclusionPolygon(topLeftCoord, bottomRightCoord)
+        }
+        for (var i = 0; i < _geoFenceController.polygons.count; i++) {
+            _geoFenceController.polygons.get(i).interactive = true
+        }
+        _aopEditMode = true
+    }
+
+    // Commit the AOP: lock the polygon and upload it to the vehicle as an
+    // inclusion geofence so the flight controller enforces the boundary.
+    function applyAOPEdit() {
+        if (!_geoFenceController) {
+            return
+        }
+        for (var i = 0; i < _geoFenceController.polygons.count; i++) {
+            _geoFenceController.polygons.get(i).interactive = false
+        }
+        _geoFenceController.sendToVehicle()
+        _aopEditMode = false
+    }
+
+    // Abandon edits and restore the boundary currently held by the vehicle.
+    function cancelAOPEdit() {
+        if (!_geoFenceController) {
+            _aopEditMode = false
+            return
+        }
+        _geoFenceController.clearAllInteractive()
+        _geoFenceController.loadFromVehicle()
+        _aopEditMode = false
+    }
+
     function _adjustMapZoomForPipMode() {
         _saveZoomLevelSetting = false
         if (pipMode) {
@@ -321,11 +368,29 @@ FlightMap {
     }
 
     GeoFenceMapVisuals {
+        id:                     geoFenceMapVisuals
         map:                    _root
         myGeoFenceController:   _geoFenceController
-        interactive:            false
+        // STRATUM: editable only while defining the AOP.
+        interactive:            _root._aopEditMode
         planView:               false
         homePosition:           _activeVehicle && _activeVehicle.homePosition.isValid ? _activeVehicle.homePosition :  QtPositioning.coordinate()
+    }
+
+    // STRATUM: AOP highlight. GeoFenceMapVisuals draws the inclusion polygon
+    // border but leaves its interior transparent. We add a translucent fill so
+    // the defined area-of-operations reads as a highlighted zone. Bound to the
+    // live polygon path, so it updates while the operator drags vertices.
+    MapItemView {
+        model: _geoFenceController ? _geoFenceController.polygons : null
+
+        delegate: MapPolygon {
+            path:           object.path
+            color:          Qt.rgba(0.16, 0.55, 1, 0.18)
+            border.width:   0
+            z:              QGroundControl.zOrderMapItems - 1
+            visible:        object.inclusion
+        }
     }
 
     // Rally points on map
@@ -754,6 +819,11 @@ FlightMap {
     }
 
     onMapClicked: (position) => {
+        // STRATUM: while defining the AOP, map clicks belong to the polygon
+        // editor (vertex add/drag); suppress the guided-action drop panel.
+        if (_root._aopEditMode) {
+            return
+        }
         if (!globals.guidedControllerFlyView.guidedUIVisible &&
             (globals.guidedControllerFlyView.showGotoLocation || globals.guidedControllerFlyView.showOrbit ||
              globals.guidedControllerFlyView.showROI || globals.guidedControllerFlyView.showSetHome ||
@@ -775,5 +845,48 @@ FlightMap {
         anchors.top:        parent.top
         mapControl:         _root
         visible:            !ScreenTools.isTinyScreen && QGroundControl.corePlugin.options.flyView.showMapScale && mapControl.pipState.state === mapControl.pipState.windowState
+    }
+
+    // STRATUM: AOP edit toolbar. Appears top-center only while defining the AOP.
+    // "Apply" uploads the polygon to the vehicle as an inclusion geofence;
+    // "Cancel" reverts to the boundary currently on the vehicle.
+    Rectangle {
+        id:                         aopEditBar
+        visible:                    _root._aopEditMode
+        z:                          QGroundControl.zOrderTopMost
+        anchors.horizontalCenter:   parent.horizontalCenter
+        anchors.top:                parent.top
+        anchors.topMargin:          _toolButtonTopMargin + ScreenTools.defaultFontPixelHeight
+        width:                      aopEditRow.width  + ScreenTools.defaultFontPixelWidth * 2
+        height:                     aopEditRow.height + ScreenTools.defaultFontPixelHeight
+        radius:                     ScreenTools.defaultFontPixelWidth / 2
+        color:                      qgcPal.window
+        opacity:                    0.92
+        border.color:               qgcPal.text
+        border.width:               1
+
+        QGCPalette { id: qgcPal; colorGroupEnabled: true }
+
+        RowLayout {
+            id:                 aopEditRow
+            anchors.centerIn:   parent
+            spacing:            ScreenTools.defaultFontPixelWidth
+
+            QGCLabel {
+                text:           qsTr("Define AOP — drag vertices, click edges to add")
+                Layout.alignment: Qt.AlignVCenter
+            }
+
+            QGCButton {
+                text:           qsTr("Apply")
+                primary:        true
+                onClicked:      _root.applyAOPEdit()
+            }
+
+            QGCButton {
+                text:           qsTr("Cancel")
+                onClicked:      _root.cancelAOPEdit()
+            }
+        }
     }
 }
